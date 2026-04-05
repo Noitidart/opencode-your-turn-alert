@@ -1,6 +1,8 @@
 import fs from 'fs';
 
 const sessionTitles = new Map();
+const childSessionIds = new Set();
+
 let lastAlertTime = 0;
 
 // Sometimes the permission.asked event happens multiple times as multiple
@@ -23,7 +25,7 @@ export const YourTurnAlert = async (inputs) => {
       if (
         event.type === 'session.updated' &&
         event.properties?.info?.id &&
-        event.properties?.info?.title
+        event.properties.info.title
       ) {
         sessionTitles.set(
           event.properties.info.id,
@@ -31,11 +33,27 @@ export const YourTurnAlert = async (inputs) => {
         );
       }
 
+      // A child session was created if it has a parent ID on create.
+      if (
+        event.type === 'session.created' &&
+        event.properties?.info?.parentID
+      ) {
+        childSessionIds.add(event.properties.sessionID);
+      }
+
       if (
         event.type === 'session.idle' ||
         event.type === 'permission.asked' ||
         event.type === 'question.asked'
       ) {
+        const isChildSession = childSessionIds.has(event.properties?.sessionID);
+        if (isChildSession && event.type === 'session.idle') {
+          // Don't alert on child session completion because the parent
+          // session may not be done, so if user comes over to look, they will
+          // see parent is still working and it's not yet the user's turn.
+          return;
+        }
+
         const now = Date.now();
         if (now - lastAlertTime < ALERT_THROTTLE_TIME) {
           return;
